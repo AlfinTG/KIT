@@ -1,0 +1,364 @@
+// Local development schema (SQLite).
+// For production, see prisma/schema.postgres.prisma — same models, provider = postgresql.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  String   @id @default(cuid())
+  email               String   @unique
+  name                String
+  passwordHash        String?
+  googleSub           String?  @unique
+  timezone            String   @default("UTC")
+  locale              String   @default("en-US")
+  onboardingCompleted Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  preferences Preferences?
+  items       Item[]
+  memory      MemoryFact[]
+  changes     ChangeLog[]
+  conversations Conversation[]
+  pushTokens  DevicePushToken[]
+  refreshTokens RefreshToken[]
+
+  accounts         Account[]
+  transactions     Transaction[]
+  financeCategories FinanceCategory[]
+  budgets          Budget[]
+  savingsGoals     SavingsGoal[]
+  debts            Debt[]
+  syncCounter      SyncCounter?
+  processedOps     ProcessedOp[]
+}
+
+model Preferences {
+  userId                 String   @id
+  wakeTime               String   @default("07:00")
+  sleepTime              String   @default("23:00")
+  workHoursStart         String   @default("09:00")
+  workHoursEnd           String   @default("17:30")
+  focusHoursStart        String?
+  focusHoursEnd          String?
+  defaultBufferMin       Int      @default(10)
+  defaultReminderEventMin Int     @default(15)
+  defaultReminderTaskMin Int      @default(0)
+  dndStart               String?
+  dndEnd                 String?
+  briefingTime           String   @default("07:30")
+  reviewTime             String   @default("20:00")
+  voiceEnabled           Boolean  @default(true)
+  autoConfirm            Boolean  @default(false)
+  updatedAt              DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model MemoryFact {
+  id        String   @id @default(cuid())
+  userId    String
+  key       String
+  value     String
+  source    String   @default("manual")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@index([userId])
+}
+
+model Item {
+  id                String   @id @default(cuid())
+  userId            String
+  type              String
+  title             String
+  notes             String?
+  startUtc          DateTime?
+  endUtc            DateTime?
+  allDay            Boolean  @default(false)
+  deadlineUtc       DateTime?
+  estimatedMinutes  Int?
+  priority          String   @default("medium")
+  status            String   @default("pending")
+  category          String?
+  location          String?
+  recurrenceRule    String?
+  parentRecurringId String?
+  /// Skipped occurrence (ISO date in user tz)
+  exdate            String?
+  createdBy         String   @default("user")
+  /// Estimated spend for this item, in minor units (paise/cents)
+  estimatedCostMinor Int?
+  currency          String?
+  /// Server-assigned sync sequence; null until the server accepts the row
+  syncSeq           Int?
+  deletedAt         DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reminders Reminder[]
+
+  @@index([userId, startUtc])
+  @@index([userId, status])
+  @@index([userId, syncSeq])
+}
+
+model Reminder {
+  id                  String   @id @default(cuid())
+  itemId              String
+  fireAtUtc           DateTime
+  channel             String   @default("both")
+  delivered           Boolean  @default(false)
+  localNotificationId String?
+  createdAt           DateTime @default(now())
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@index([fireAtUtc, delivered])
+}
+
+model ChangeLog {
+  id         String   @id @default(cuid())
+  userId     String
+  itemId     String?
+  action     String
+  beforeJson String?
+  afterJson  String?
+  source     String   @default("manual")
+  undone     Boolean  @default(false)
+  batchId    String?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model Conversation {
+  id        String   @id @default(cuid())
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([userId, updatedAt])
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  role           String
+  content        String
+  toolCallsJson  String?
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+/// Staged (preview-mode) assistant actions awaiting user confirmation
+model PendingAction {
+  id             String   @id @default(cuid())
+  userId         String
+  conversationId String
+  toolName       String
+  argsJson       String
+  summary        String
+  createdAt      DateTime @default(now())
+
+  @@index([conversationId])
+  @@index([userId])
+}
+
+model DevicePushToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  platform  String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Idempotency ledger for background jobs
+model JobRun {
+  id        String   @id @default(cuid())
+  jobKey    String   @unique
+  createdAt DateTime @default(now())
+}
+
+// ---------------------------------------------------------------- finance
+// All money is INTEGER minor units. Never floats: 0.1 + 0.2 != 0.3 in binary
+// floating point, and a budget that is off by a paisa is a bug the user sees.
+
+model Account {
+  id           String   @id @default(cuid())
+  userId       String
+  name         String
+  type         String   @default("cash") // cash | bank | card | savings
+  currency     String   @default("INR")
+  balanceMinor Int      @default(0)
+  /// Balance the account started with. Setting a balance rewrites this so that
+  /// openingBalanceMinor + posted transactions always equals what the user asked for.
+  openingBalanceMinor Int @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@index([userId, isActive])
+}
+
+model Transaction {
+  id             String   @id @default(cuid())
+  userId         String
+  accountId      String
+  type           String // expense | income | transfer
+  amountMinor    Int
+  currency       String   @default("INR")
+  occurredAtUtc  DateTime
+  categoryId     String?
+  merchant       String?
+  note           String?
+  recurringRule  String?
+  linkedItemId   String?
+  createdBy      String   @default("user") // kit | user
+  status         String   @default("posted") // posted | void
+  /// For transfers: the account the money moved to
+  transferAccountId String?
+  syncSeq        Int?
+  deletedAt      DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account  Account          @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  category FinanceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([userId, occurredAtUtc])
+  @@index([userId, categoryId])
+  @@index([userId, syncSeq])
+}
+
+model FinanceCategory {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  colour      String   @default("#6B7280")
+  icon        String?
+  isEssential Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+  budgets      Budget[]
+
+  @@unique([userId, name])
+}
+
+model Budget {
+  id          String   @id @default(cuid())
+  userId      String
+  scope       String   @default("overall") // overall | category
+  categoryId  String?
+  amountMinor Int
+  period      String   @default("month") // week | month | custom
+  /// Inclusive local dates (YYYY-MM-DD) bounding the budget window
+  startDate   String
+  endDate     String
+  rollover    Boolean  @default(false)
+  /// Percent-of-budget at which the user is warned (75)
+  alertThreshold Int    @default(75)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category FinanceCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([userId, period, startDate])
+}
+
+model SavingsGoal {
+  id          String    @id @default(cuid())
+  userId      String
+  name        String
+  targetMinor Int
+  savedMinor  Int       @default(0)
+  deadline    String?
+  status      String    @default("active") // active | reached | abandoned
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+}
+
+/// Monotonic per-user sequence. Allocated inside the write transaction so
+/// concurrent pushes serialize instead of handing out the same number twice.
+model SyncCounter {
+  userId String @id
+  seq    Int    @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Idempotency ledger: a repeated opId returns the stored result untouched.
+model ProcessedOp {
+  id        String   @id @default(cuid())
+  userId    String
+  opId      String
+  resultJson String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, opId])
+  @@index([userId, createdAt])
+}
+
+model Debt {
+  id          String   @id @default(cuid())
+  userId      String
+  person      String
+  direction   String // owed_to_me | i_owe
+  amountMinor Int
+  dueDate     String?
+  status      String   @default("open") // open | settled
+  note        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+}

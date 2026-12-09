@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "Kit",
+    "slug": "kit",
+    "scheme": "kit",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "assetBundlePatterns": ["**/*"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.kit.assistant",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Kit listens so you can add and move things in your schedule by voice.",
+        "NSSpeechRecognitionUsageDescription": "Kit turns your speech into text to understand what to schedule."
+      }
+    },
+    "android": {
+      "package": "app.kit.assistant",
+      "permissions": ["RECORD_AUDIO", "POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM"]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      ["expo-notifications", { "sounds": [] }],
+      ["expo-av", { "microphonePermission": "Kit uses the microphone so you can speak instead of typing." }]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    },
+    "extra": {
+      "apiUrl": "http://localhost:4000"
+    }
+  }
+}

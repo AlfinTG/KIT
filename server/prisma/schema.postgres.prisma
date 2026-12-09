@@ -1,0 +1,197 @@
+// Production schema: identical models, but PostgreSQL.
+// Usage: DATABASE_URL=postgres://... npx prisma db push --schema prisma/schema.postgres.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  String   @id @default(cuid())
+  email               String   @unique
+  name                String
+  passwordHash        String?
+  googleSub           String?  @unique
+  timezone            String   @default("UTC")
+  locale              String   @default("en-US")
+  onboardingCompleted Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  preferences   Preferences?
+  items         Item[]
+  memory        MemoryFact[]
+  changes       ChangeLog[]
+  conversations Conversation[]
+  pushTokens    DevicePushToken[]
+  refreshTokens RefreshToken[]
+}
+
+model Preferences {
+  userId                  String   @id
+  wakeTime                String   @default("07:00")
+  sleepTime               String   @default("23:00")
+  workHoursStart          String   @default("09:00")
+  workHoursEnd            String   @default("17:30")
+  focusHoursStart         String?
+  focusHoursEnd           String?
+  defaultBufferMin        Int      @default(10)
+  defaultReminderEventMin Int      @default(15)
+  defaultReminderTaskMin  Int      @default(0)
+  dndStart                String?
+  dndEnd                  String?
+  briefingTime            String   @default("07:30")
+  reviewTime              String   @default("20:00")
+  voiceEnabled            Boolean  @default(true)
+  autoConfirm             Boolean  @default(false)
+  updatedAt               DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model MemoryFact {
+  id        String   @id @default(cuid())
+  userId    String
+  key       String
+  value     String
+  source    String   @default("manual")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@index([userId])
+}
+
+model Item {
+  id                String    @id @default(cuid())
+  userId            String
+  type              String
+  title             String
+  notes             String?
+  startUtc          DateTime?
+  endUtc            DateTime?
+  allDay            Boolean   @default(false)
+  deadlineUtc       DateTime?
+  estimatedMinutes  Int?
+  priority          String    @default("medium")
+  status            String    @default("pending")
+  category          String?
+  location          String?
+  recurrenceRule    String?
+  parentRecurringId String?
+  exdate            String?
+  createdBy         String    @default("user")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reminders Reminder[]
+
+  @@index([userId, startUtc])
+  @@index([userId, status])
+}
+
+model Reminder {
+  id                  String   @id @default(cuid())
+  itemId              String
+  fireAtUtc           DateTime
+  channel             String   @default("both")
+  delivered           Boolean  @default(false)
+  localNotificationId String?
+  createdAt           DateTime @default(now())
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@index([fireAtUtc, delivered])
+}
+
+model ChangeLog {
+  id         String   @id @default(cuid())
+  userId     String
+  itemId     String?
+  action     String
+  beforeJson String?
+  afterJson  String?
+  source     String   @default("manual")
+  undone     Boolean  @default(false)
+  batchId    String?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model Conversation {
+  id        String   @id @default(cuid())
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([userId, updatedAt])
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  role           String
+  content        String
+  toolCallsJson  String?
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model PendingAction {
+  id             String   @id @default(cuid())
+  userId         String
+  conversationId String
+  toolName       String
+  argsJson       String
+  summary        String
+  createdAt      DateTime @default(now())
+
+  @@index([conversationId])
+  @@index([userId])
+}
+
+model DevicePushToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  platform  String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model JobRun {
+  id        String   @id @default(cuid())
+  jobKey    String   @unique
+  createdAt DateTime @default(now())
+}
